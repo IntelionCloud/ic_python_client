@@ -28,6 +28,7 @@ _IDEMPOTENT_METHODS = frozenset({"GET", "PUT", "PATCH", "DELETE"})
 
 # Retry configuration
 _MAX_RATE_LIMIT_RETRIES = 3
+_MAX_RATE_LIMIT_DELAY = 30.0
 _MAX_SERVER_ERROR_RETRIES = 1
 _MAX_CONNECTION_RETRIES = 2
 _RATE_LIMIT_BASE_DELAY = 1.0
@@ -110,8 +111,13 @@ def _parse_retry_after(response: httpx.Response) -> Optional[float]:
         return None
 
 
-def _should_retry_rate_limit(attempt: int) -> bool:
-    return attempt < _MAX_RATE_LIMIT_RETRIES
+def _should_retry_rate_limit(attempt: int, exc: RateLimitError) -> bool:
+    # Hand longer waits to the caller so we never retry before Retry-After.
+    if exc.retry_after is not None and exc.retry_after > _MAX_RATE_LIMIT_DELAY:
+        return False
+    return attempt < _MAX_RATE_LIMIT_RETRIES and exc.code not in (
+        "invalid_token", "session_required", "credential_blocked",
+    )
 
 
 def _should_retry_server_error(method: str, attempt: int) -> bool:
@@ -124,7 +130,7 @@ def _should_retry_connection(method: str, attempt: int) -> bool:
 
 def _rate_limit_delay(attempt: int, retry_after: Optional[float]) -> float:
     if retry_after is not None and retry_after > 0:
-        return min(retry_after, 30.0)
+        return retry_after
     return _RATE_LIMIT_BASE_DELAY * (2**attempt)
 
 
@@ -183,7 +189,7 @@ class SyncTransport:
                 try:
                     _raise_for_status(response)
                 except RateLimitError as exc:
-                    if _should_retry_rate_limit(attempt):
+                    if _should_retry_rate_limit(attempt, exc):
                         delay = _rate_limit_delay(attempt, exc.retry_after)
                         logger.warning(
                             "Rate limited, retry %d/%d in %.1fs",
@@ -296,7 +302,7 @@ class AsyncTransport:
                 try:
                     _raise_for_status(response)
                 except RateLimitError as exc:
-                    if _should_retry_rate_limit(attempt):
+                    if _should_retry_rate_limit(attempt, exc):
                         delay = _rate_limit_delay(attempt, exc.retry_after)
                         logger.warning(
                             "Rate limited, retry %d/%d in %.1fs",

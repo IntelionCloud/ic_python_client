@@ -1,10 +1,12 @@
 """Tests for transport layer: retry logic, error handling, rate limiting."""
 
+from unittest.mock import AsyncMock, Mock
+
 import httpx
 import pytest
 import respx
 
-from intelion_cloud import IntelionCloud
+from intelion_cloud import AsyncIntelionCloud, IntelionCloud
 from intelion_cloud.exceptions import (
     AuthenticationError,
     ConflictError,
@@ -29,7 +31,27 @@ class TestErrorMapping:
             client.flavors.list()
         assert exc_info.value.status_code == 401
         assert "Invalid token" in str(exc_info.value)
+        assert exc_info.value.code is None
         client.close()
+
+    @pytest.mark.parametrize(
+        "status,body,error",
+        [
+            (401, {"code": "invalid_token", "error_code": "not_authenticated"}, AuthenticationError),
+            (401, {"code": "session_required", "error_code": "not_authenticated"}, AuthenticationError),
+            (403, {"code": "credential_conflict"}, ForbiddenError),
+            (404, {"code": "not_found"}, NotFoundError),
+        ],
+    )
+    @respx.mock(base_url=API_URL)
+    def test_access_error_codes(self, respx_mock, status, body, error):
+        route = respx_mock.get("cloud-servers/42/").respond(status, json=body)
+        with IntelionCloud(token="tok", base_url=BASE_URL) as client:
+            with pytest.raises(error) as caught:
+                client.cloud_servers.get(42)
+        assert caught.value.code == body["code"]
+        assert caught.value.error_code == body.get("error_code")
+        assert route.call_count == 1
 
     @respx.mock(base_url=API_URL)
     def test_403_raises_forbidden_error(self, respx_mock):
@@ -76,18 +98,61 @@ class TestErrorMapping:
 class TestRetryLogic:
     """Test retry behavior for rate limits and server errors."""
 
+    @pytest.mark.parametrize(("code", "delay"), [
+        ("invalid_token", 1),
+        ("session_required", 2),
+        ("credential_blocked", 10),
+        ("credential_blocked", 900),
+        (None, 31),
+    ])
+    @pytest.mark.parametrize("async_client", [False, True], ids=["sync", "async"])
+    @pytest.mark.asyncio
     @respx.mock(base_url=API_URL)
-    def test_429_retries_and_succeeds(self, respx_mock):
+    async def test_429_returns_without_retry(self, respx_mock, monkeypatch, code, delay, async_client):
+        body = {"error_code": "throttled", "detail": "Too many requests"}
+        if code is not None:
+            body["code"] = code
+        route = respx_mock.post("cloud-servers/42/actions/").respond(
+            429, json=body, headers={"Retry-After": str(delay)}
+        )
+        sleep = AsyncMock() if async_client else Mock()
+        monkeypatch.setattr("asyncio.sleep" if async_client else "time.sleep", sleep)
+
+        with pytest.raises(RateLimitError) as caught:
+            if async_client:
+                async with AsyncIntelionCloud(token="tok", base_url=BASE_URL) as client:
+                    await client.cloud_servers.start(42)
+            else:
+                with IntelionCloud(token="tok", base_url=BASE_URL) as client:
+                    client.cloud_servers.start(42)
+
+        assert route.call_count == 1
+        sleep.assert_not_called()
+        assert caught.value.code == code
+        assert caught.value.error_code == "throttled"
+        assert caught.value.retry_after == delay
+        assert caught.value.response_body == body
+
+    @pytest.mark.parametrize(("body", "headers", "delay"), [
+        ({"detail": "Rate limited"}, {}, 1),
+        ({"error_code": "throttled"}, {"Retry-After": "30"}, 30),
+        ({"code": "request_limit", "error_code": "throttled"}, {"Retry-After": "3"}, 3),
+    ])
+    @respx.mock(base_url=API_URL)
+    def test_429_retries_and_succeeds(self, respx_mock, monkeypatch, body, headers, delay):
+        sleep = Mock()
+        monkeypatch.setattr("time.sleep", sleep)
         route = respx_mock.get("flavors/")
         # First call returns 429, second succeeds
         route.side_effect = [
-            httpx.Response(429, json={"detail": "Rate limited"}),
+            httpx.Response(429, json=body, headers=headers),
             httpx.Response(200, json={"count": 0, "next": None, "previous": None, "results": []}),
         ]
         client = IntelionCloud(token="tok", base_url=BASE_URL)
         result = client.flavors.list()
         assert result == []
         assert route.call_count == 2
+        sleep.assert_called_once_with(delay)
         client.close()
 
     @respx.mock(base_url=API_URL)

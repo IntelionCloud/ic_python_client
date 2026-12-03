@@ -35,6 +35,18 @@ class APIError(IntelionCloudError):
         self.response_body = response_body
         super().__init__(message)
 
+    def _get_body_label(self, key: str) -> Optional[str]:
+        if isinstance(self.response_body, dict):
+            value = self.response_body.get(key)
+            if isinstance(value, str) and value:
+                return value
+        return None
+
+    @property
+    def code(self) -> Optional[str]:
+        """The API's specific error code, such as ``invalid_token``, when supplied."""
+        return self._get_body_label("code")
+
     @property
     def reason(self) -> Optional[str]:
         """Machine-readable rejection label, when the server sent one.
@@ -45,16 +57,14 @@ class APIError(IntelionCloudError):
         not on the Russian ``detail`` text, which changes with copywriting.
         ``None`` for bodies without the key (DRF validation errors included).
         """
-        if isinstance(self.response_body, dict):
-            value = self.response_body.get("reason")
-            if isinstance(value, str) and value:
-                return value
-        return None
+        return self._get_body_label("reason")
 
     @property
     def error_code(self) -> Optional[str]:
-        """Machine-readable ``error_code`` of term and disk refusals, when present.
+        """Machine-readable ``error_code`` when present.
 
+        Authentication and rate-limit responses may carry both this category
+        (e.g. ``throttled``) and a more specific :attr:`code`.
         The term guards on the server answer with
         ``{"error_code", "message", "detail"}`` (see
         :class:`~intelion_cloud.constants.TermConflictCode`). Branch on this,
@@ -63,11 +73,7 @@ class APIError(IntelionCloudError):
         ``disk_operation_pending``, ``feature_disabled``). ``None`` for bodies
         without the key.
         """
-        if isinstance(self.response_body, dict):
-            value = self.response_body.get("error_code")
-            if isinstance(value, str) and value:
-                return value
-        return None
+        return self._get_body_label("error_code")
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(status_code={self.status_code}, message={str(self)!r})"
@@ -95,7 +101,7 @@ class ForbiddenError(APIError):
 
 
 class NotFoundError(APIError):
-    """404 Not Found — resource does not exist."""
+    """404 Not Found — the resource is missing or belongs to another account."""
 
 
 class ConflictError(APIError):
@@ -116,7 +122,7 @@ class ConflictError(APIError):
 
 
 class RateLimitError(APIError):
-    """429 Too Many Requests — rate limit exceeded."""
+    """429 Too Many Requests — request limit or temporary credential restriction."""
 
     def __init__(
         self,

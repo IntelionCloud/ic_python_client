@@ -3,6 +3,13 @@
 Notable changes of the `intelion-cloud` SDK. GitHub Releases add an
 auto-generated list of merged commits on top of this file.
 
+## Unreleased
+
+- Read the API's access error code from `APIError.code`. Both clients now raise
+  `RateLimitError` on the first credential-related 429, with the server's
+  `Retry-After` delay available in `retry_after`. They also surface other
+  429 responses immediately when the server asks callers to wait over 30 seconds.
+
 ## 0.7.1 (2026-11-25)
 
 - Fix: `cloud_servers.start()` raised `KeyError: 'id'` when the server was queued (no free GPUs) or started from cold storage, because the server answers these accepted starts with a short body. `start()`, `stop()` and `reboot()` now re-read the server with `get()` when the answer is not a full server body and return it. A queued server has `server_state == ServerState.QUEUED`. After a start from cold storage the returned server still shows `COLD_STORAGE` or `COLD_GRACE` while the restore runs in the background: poll `get()`, it moves to `STARTING` (or to `QUEUED` if no card is free); if the restore fails it stays stopped with `server_state == 0`. Do not call `start()` again while it shows cold storage.

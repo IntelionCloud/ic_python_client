@@ -178,20 +178,35 @@ Get your API token from the [Intelion Cloud dashboard](https://intelion.cloud). 
 
 ## Error handling
 
+Catch the exception for the HTTP status and read `exc.code` for the cause.
+Older responses can omit `code`, in which case `exc.code` is `None`.
+
+| Exception | `exc.code` | What to do |
+|---|---|---|
+| `AuthenticationError` (401) | `invalid_token` | Check the API token and replace it if it was revoked. |
+| `AuthenticationError` (401) | `session_required` | Supply your dashboard API token. |
+| `ForbiddenError` (403) | `credential_conflict` | Use a session and token from the same account. |
+| `NotFoundError` (404) | `not_found` | Check the resource ID and account. Missing resources and resources owned by another account give the same response. |
+| `RateLimitError` (429) | `credential_blocked` | Wait for `exc.retry_after` seconds before using this token again. |
+| `RateLimitError` (429) | `invalid_token`, `session_required` | Check the credentials and observe `exc.retry_after` before sending another request. |
+
+Both clients raise credential-related 429 errors immediately. For other rate
+limits they retry up to three times. If `Retry-After` exceeds 30 seconds, they
+raise `RateLimitError` so your application can schedule the next request.
+`exc.retry_after` is `None` if the server omits the delay. A response can also
+include `exc.error_code`, such as `throttled`, alongside a specific `exc.code`.
+
 ```python
-from intelion_cloud import (
-    AuthenticationError, NotFoundError, ConflictError,
-    RateLimitError, ValidationError, ServerError, PaymentRequiredError,
-)
+from intelion_cloud import AuthenticationError, NotFoundError, ValidationError
 
 try:
-    server = client.cloud_servers.get(999)
+    server = client.cloud_servers.get(42)
+except AuthenticationError as exc:
+    print(exc.code, str(exc))
 except NotFoundError:
-    print("Server not found")
-except AuthenticationError:
-    print("Invalid token")
-except ValidationError as e:
-    print("Field errors:", e.field_errors)
+    print("Server unavailable in this account")
+except ValidationError as exc:
+    print(exc.field_errors)
 ```
 
 ## Links
