@@ -70,7 +70,8 @@ IntelionCloud / AsyncIntelionCloud       ← точка входа, создаё
 - **Auth:** заголовок `Authorization: Token {token}`
 - **Timeout:** 30s overall, 10s connect (настраивается)
 - **Retry:**
-  - 429 Rate Limit → до 3 ретраев, exponential backoff (или Retry-After), **включая POST**
+  - При 429 с `code` равным `invalid_token`, `session_required` или `credential_blocked` оба клиента сразу возвращают ошибку `RateLimitError`. Задержка из `Retry-After` доступна в `retry_after` в секундах.
+  - Для остальных 429 — до 3 повторов с экспоненциальной задержкой или по `Retry-After`, включая POST. Если сервер просит подождать больше 30 секунд, SDK сразу передаёт `RateLimitError` приложению.
   - 5xx Server Error → 1 ретрай, **только идемпотентные** (GET/PUT/PATCH/DELETE)
   - Connection/Timeout → 2 ретрая, только идемпотентные
 
@@ -107,7 +108,7 @@ IntelionCloudError (base)
 ```
 
 `_extract_message()` ищет ключи `detail`, `message`, `error`, `non_field_errors` в теле ответа.
-Машинные ярлыки тела читаются свойствами `APIError`: `reason` (отказы `POST cloud-servers/`) и `error_code` (отказы по сроку аренды, `TermConflictCode`), оба `None`, если ключа нет.
+У `APIError` есть три отдельных свойства для полей ответа. `code` передаёт конкретную причину отказа, например `invalid_token` или `not_found`. `error_code` содержит категорию ошибки доступа (`not_authenticated`, `throttled`) или код отказа по сроку аренды либо диску. `reason` используется при отказе в `POST cloud-servers/`. Если поле отсутствует, соответствующее свойство возвращает `None`.
 
 ### Enums (constants.py)
 
