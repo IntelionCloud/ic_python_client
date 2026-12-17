@@ -114,7 +114,7 @@ IntelionCloudError (base)
 | Enum | Значения |
 |------|----------|
 | `ServerStatus` | ERROR=-4, DELETED=-3, REQUESTED=-2, PAUSED=-1, PAUSING=0, START=1, ACTIVE=2, PREPARING=3 |
-| `ServerState` | IDLE=0, STARTING=100, SHELVING=200, MIGRATING_*=301-304, DISK_EXTENDING=350, DISK_EXTENDING_ON_START=360, CLONING=400, QUEUED=500, AWAITING_PASSWORD=600, MAINTENANCE=700, CLEANUP_IN_PROGRESS=800, REINSTALLING=900, COLD_MOVING=950 (ещё НЕ в хранении), COLD_STORAGE=1000, COLD_GRACE=1100 |
+| `ServerState` | IDLE=0, STARTING=100, SHELVING=200, MIGRATING_*=301-304, DISK_EXTENDING=350, DISK_EXTENDING_ON_START=360, CLONING=400, QUEUED=500, AWAITING_PASSWORD=600, MAINTENANCE=700, CLEANUP_IN_PROGRESS=800, REINSTALLING=900, COLD_MOVING=950 (ещё НЕ в хранении), COLD_STORAGE=1000, COLD_RESTORING=1050 (восстановление из архива), COLD_GRACE=1100 |
 | `PricePlan` | POSTPAID_QUARTER=-3, POSTPAID_MONTHLY=-1, HOURLY=0, MONTHLY=1, QUARTERLY=3, SEMIANNUAL=6, ANNUAL=12 |
 | `BillingPeriod` | HOURLY=0, MONTHLY=30, MONTHLY_ALIGNED=31 |
 | `OSType` | WINDOWS="win", LINUX="lin" |
@@ -232,7 +232,7 @@ respx_mock.get("cloud-servers/", params={"page": "2"}).respond(200, json={...})
   | `cold_storage_planned_at` | `Optional[str]` (ISO) | `get_cold_storage_planned_at` | оценка, когда ВМ уедет в хранение (никогда в прошлом); `None` = не планируется |
   | `days_idle` | `Optional[int]` | `get_days_idle` | полных суток простоя остановленной ВМ; `None` у работающей. `0` это значение, не «нет данных» |
   | `cold_grace_deadline` | `Optional[str]` (ISO) | `get_cold_grace_deadline` | дедлайн удаления тома, только в `ServerState.COLD_GRACE` |
-  | `cold_storage` | `Optional[ColdStorage]` | `get_cold_storage` | `{act_id, started_at, storage_gb (str), monthly_price_rub_cents, accrued_debt_rub_cents, billed_until_dt}`; только в `COLD_STORAGE_STATES` (1000/1100) и только при открытом акте, иначе `None` |
+  | `cold_storage` | `Optional[ColdStorage]` | `get_cold_storage` | `{act_id, started_at, storage_gb (str), monthly_price_rub_cents, accrued_debt_rub_cents, billed_until_dt}`; только в `COLD_STORAGE_STATES` (1000/1100) и `COLD_RESTORING` (1050) и только при открытом акте, иначе `None` |
   | `cold_free` | `Optional[ColdFreeWindow]` | `get_cold_free` | `{free_until_dt, storage_gb (str или null), hour_price_rub_cents, month_price_rub_cents}`: бесплатное окно хранения диска остановленной ВМ. `free_until_dt` может быть в прошлом (окно кончилось, почасовой прогон ещё не дошёл) |
   | `resume_usage_act` | `Optional[UsageAct]` | `get_resume_usage_act` | во что обойдётся возобновление холодной ВМ (`UsageActShortSerializer`, та же модель, что `usage_act`); у холодной ВМ `usage_act` при этом `None`, mock-акт для неё не строится |
   | `migration_error` | `Optional[str]` | поле модели | текст последней ошибки миграции после исчерпанных автопопыток (NoValidHost); причина зависшего IDLE |

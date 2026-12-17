@@ -3,6 +3,18 @@
 Notable changes of the `intelion-cloud` SDK. GitHub Releases add an
 auto-generated list of merged commits on top of this file.
 
+## 0.8.0 (unreleased)
+
+Pairs with Cinder Backup cold-storage archiving (`PRT-496`) on the server.
+
+- Added `ServerState.COLD_RESTORING = 1050` for servers whose volume is being
+  restored from a cold-storage archive before VM launch (`cold_storage` remains
+  populated during restore).
+- Documented `ServerState.COLD_MOVING = 950` behavior: `status` is reported as
+  `PAUSED` (`-1`) or `START` (`1`) when resume is queued, and
+  `cloud_servers.start(id)` now accepts the call (`200`) instead of failing
+  with `409`.
+
 ## 0.7.0 (2026-10-23)
 
 Pairs with the pricing-plans revision on the server (rental terms), which is in

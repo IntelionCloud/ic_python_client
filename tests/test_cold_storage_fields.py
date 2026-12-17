@@ -142,6 +142,16 @@ class TestCloudServerColdFields:
         # The running-rental act is not faked for a cold server
         assert srv.usage_act is None
 
+    def test_cold_restoring_parses_state_and_cold_storage(self):
+        srv = _server(
+            server_state=1050,
+            cold_storage_since="2026-09-01T12:00:00+03:00",
+            cold_storage=SAMPLE_COLD_SERVER["cold_storage"],
+        )
+        assert srv.server_state == ServerState.COLD_RESTORING
+        assert srv.cold_storage is not None
+        assert srv.cold_storage.act_id == 777
+
     def test_cold_grace_has_deadline(self):
         srv = _server(
             server_state=1100,

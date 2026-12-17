@@ -56,8 +56,11 @@ class ServerState(IntEnum):
     CLEANUP_IN_PROGRESS = 800
     REINSTALLING = 900
     # On the way to cold storage; NOT yet in storage (``cold_storage`` is still None).
+    # ``status`` is reported as PAUSED (-1) or START (1) if resume was requested.
     COLD_MOVING = 950
     COLD_STORAGE = 1000
+    # Restoring volume from cold storage archive before VM start (``cold_storage`` is still populated).
+    COLD_RESTORING = 1050
     # Cold storage with zero balance: the volume is deleted at ``cold_grace_deadline``.
     COLD_GRACE = 1100
 
